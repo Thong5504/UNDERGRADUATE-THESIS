@@ -1,0 +1,106 @@
+import numpy as np
+import time
+
+# 1. THÔNG SỐ 
+D = 4 #9        # Số chiều 
+N_st = 20 #5    # Số lượng phân tầng trên mỗi trục tọa độ 
+vong_lap = 20   # Số vòng lặp thích ứng
+N_ev = 1000 #10000    # Tổng số mẫu quy định cho mỗi vòng lặp
+beta = 0.75     # Tham số giảm chấn (damping parameter) 
+# Tổng số khối siêu lập phương H = N_st^D
+H = N_st**D 
+print(f"Tổng số không gian con (khối siêu lập phương) H = {H}")
+
+# Thể tích hình học của mỗi khối đồng nhất: Omega_h = 1 / H
+Omega_h = 1.0 / H
+
+# Số lượng điểm ban đầu phân bổ đều cho mỗi khối
+n_h = np.full(H, max(2, int(N_ev / H)))
+
+# 2. HÀM TÍCH PHÂN
+def f(x):
+    a = 0.1
+    return ((1/(a*np.sqrt(np.pi)))**so_chieu) *  np.exp(-np.sum((x-0.5)**2, axis=1)/a**2)
+
+def lay_bien_khoi(h):
+    coords = []
+    temp = h
+    for _ in range(D):
+        coords.append(temp % N_st)
+        temp //= N_st
+    # Trả về ranh giới trái và ranh giới phải trên từng trục của khối h
+    vung_trai = np.array(coords) / N_st
+    vung_phai = (np.array(coords) + 1) / N_st
+    return vung_trai, vung_phai
+
+# 3.THÍCH ỨNG QUA CÁC VÒNG LẶP
+start_time = time.time()
+tong_I = 0.0
+tong_trong_so = 0.0
+
+for lap in range(vong_lap):
+    
+    I_h_uoc_luong = np.zeros(H)
+    sigma2_h_thuc_nghiem = np.zeros(H)
+    
+    # Duyệt qua từng khối siêu lập phương h để lấy mẫu
+    for h in range(H):
+        nh_hien_tai = n_h[h]
+        v_trai, v_phai = lay_bien_khoi(h)
+        
+        # Gieo ngẫu nhiên nh_hien_tai điểm mẫu đồng đều bên trong khối h
+        # Điểm mẫu có phân bố đều trong khoảng [v_trai, v_phai]
+        y_mau = v_trai + np.random.rand(nh_hien_tai, D) * (v_phai - v_trai)
+        
+        # Giả định bài toán cơ sở trong hệ tọa độ phẳng (Jacobian J(y) = 1)
+        f_val = f(y_mau)
+        
+        # Tính toán bộ ước lượng thực nghiệm cho tích phân thành phần Delta I_h
+        # Delta I_h = (Omega_h / n_h) * sum(f)
+        sum_f = np.sum(f_val)
+        I_h_uoc_luong[h] = (Omega_h / nh_hien_tai) * sum_f
+        
+        # Tính phương sai thực nghiệm 
+        sum_f2 = np.sum(f_val**2)
+        so_hang_1 = (Omega_h**2 / nh_hien_tai) * sum_f2
+        so_hang_2 = ((Omega_h / nh_hien_tai) * sum_f)**2
+        
+        sigma2_h_thuc_nghiem[h] = max(0.0, so_hang_1 - so_hang_2)
+
+    # Bộ ước lượng phân tầng tổng thể cho tích phân toàn phần I
+    I_strat = np.sum(I_h_uoc_luong)
+    
+    # Phương sai tổng thể của bộ ước lượng phân tầng bằng tổng phương sai các thành phần
+    var_I_strat = np.sum((sigma2_h_thuc_nghiem) / n_h)
+    sai_so = np.sqrt(var_I_strat)
+    
+    print(f"\nVòng {lap+1}:")
+    print(f"I_strat = {I_strat:.8f}")
+    print(f"Sai số  = {sai_so:.12f}")
+    
+    # TRUNG BÌNH TÍCH LŨY (Tích hợp trọng số qua các vòng lặp)
+    if sai_so > 0:
+        wgt = 1.0 / (sai_so**2)
+        tong_trong_so += wgt
+        tong_I += I_strat * wgt
+        
+        I_tb = tong_I / tong_trong_so
+        sai_so_tb = np.sqrt(1.0 / tong_trong_so)
+        print("I tich luy =", I_tb)
+        print("Sai số tich luy =", sai_so_tb)
+        
+    # 4. CẬP NHẬT SỐ LƯỢNG MẪU CHO VÒNG TIẾP THEO (Adaptive Allocation)
+    sigma_h = np.sqrt(sigma2_h_thuc_nghiem)
+    
+    # Định nghĩa trọng số d_h có giảm chấn: d_h = (sigma_h)^beta
+    d_h = sigma_h ** beta
+    tong_d = np.sum(d_h)
+    
+    if tong_d > 0:
+        # Công thức phân bổ mẫu thích ứng: n_h = max(2, N_ev * d_h / sum(d_h))
+        n_h = np.maximum(2, (N_ev * (d_h / tong_d)).astype(int))
+    else:
+        # Nếu toàn bộ phương sai bằng 0, quay về phân bổ đều như VEGAS cổ điển
+        n_h = np.full(H, max(2, int(N_ev / H)))
+
+print(f"\nTổng thời gian tính toán: {time.time() - start_time:.4f} giây")
