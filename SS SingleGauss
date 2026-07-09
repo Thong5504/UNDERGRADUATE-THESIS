@@ -20,7 +20,7 @@ n_h = np.full(H, max(2, int(N_ev / H)))
 # 2. HÀM TÍCH PHÂN
 def f(x):
     a = 0.1
-    return ((1/(a*np.sqrt(np.pi)))**so_chieu) *  np.exp(-np.sum((x-0.5)**2, axis=1)/a**2)
+    return ((1/(a*np.sqrt(np.pi)))**D) *  np.exp(-np.sum((x-0.5)**2, axis=1)/a**2)
 
 def lay_bien_khoi(h):
     coords = []
